@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jyotish Agent</title>
+<meta name="claude:search" content="A free, open-source astrology agent that casts a Vedic (sidereal, Lahiri) or Western birth chart in the browser and answers questions about it in a chat. Shows a North Indian kundli or Western wheel, planet table, nakshatra, panchang, Vimshottari dasha timeline and today's transits. Similar to a kundli maker or horoscope calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind:wght@400;600&family=Rozha+One&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').tHead;c.dataset.l=h?h.rows[0].cells[i]?.textContent||'':''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div style="display:flex;gap:12px;align-items:center">
+      <svg class="mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="3" y="3" width="38" height="38" fill="none" stroke="#e9a800" stroke-width="2.5"/><path d="M3 3L41 41M41 3L3 41M22 3L41 22L22 41L3 22Z" fill="none" stroke="#fff" stroke-width="2"/></svg>
+      <div><h1>Jyotish Agent</h1><p>Your birth chart, cast in the browser, and an astrologer you can question.</p></div>
+    </div>
+    <p class="small">Free &amp; open source · no data leaves your device</p>
+  </div>
+</header>
+
+<main class="band"><div class="wrap hero">
+  <!-- birth details -->
+  <form class="card form" id="form" autocomplete="off">
+    <h3>Birth details</h3>
+    <div class="full"><label for="name">Name</label><input id="name" required placeholder="e.g. Sinjini"></div>
+    <div class="full"><label for="date">Date of birth</label><input id="date" type="date" required></div>
+    <div class="full"><label for="time">Time of birth <span class="small">(optional)</span></label><input id="time" type="time"></div>
+    <div class="full results">
+      <label for="place">Place of birth <span class="small">(optional)</span></label>
+      <input id="place" placeholder="Start typing a city…" aria-describedby="placeinfo">
+      <ul id="placeList" hidden></ul>
+      <div id="placeinfo" class="small muted" style="margin-top:4px"></div>
+    </div>
+    <p class="small muted" style="margin:0 0 10px">Without time and place there is no ascendant, so houses are counted from the Moon sign (Chandra lagna).</p>
+    <details><summary>Advanced options</summary>
+      <div class="row">
+        <div><label for="lat">Latitude (N +)</label><input id="lat" type="number" step="0.0001"></div>
+        <div><label for="lon">Longitude (E +)</label><input id="lon" type="number" step="0.0001"></div>
+      </div>
+      <div class="full"><label for="tz">Time zone (IANA name, or offset like +5:30)</label><input id="tz"></div>
+      <div class="row">
+        <div><label for="mode">System</label><select id="mode"><option value="vedic">Vedic (sidereal)</option><option value="western">Western (tropical)</option></select></div>
+        <div><label for="houses">Western houses</label><select id="houses"><option value="whole">Whole sign</option><option value="porphyry">Porphyry</option><option value="equal">Equal</option></select></div>
+      </div>
+      <div class="full"><label for="node">Rahu / Ketu</label><select id="node"><option value="true">True node</option><option value="mean">Mean node</option></select></div>
+    </details>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="submit">Cast chart</button>
+      <button type="button" class="ghost" id="save">Save profile</button>
+    </div>
+    <div class="full" style="margin-top:12px"><label for="profiles">Saved profiles</label><select id="profiles"><option value="">—</option></select></div>
+    <p id="err" class="small bad" role="alert"></p>
+  </form>
+
+  <!-- chart -->
+  <section class="card chartcard" aria-labelledby="chartTitle">
+    <h2 id="chartTitle">Birth chart</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-view="rasi" aria-selected="true">Rasi (D1)</button>
+      <button type="button" role="tab" data-view="navamsa" aria-selected="false">Navamsa (D9)</button>
+      <button type="button" role="tab" data-view="wheel" aria-selected="false">Wheel</button>
+    </div>
+    <div class="chartbox" id="chart"><svg viewBox="0 0 400 400" role="img" aria-label="Loading chart"><text x="200" y="200" text-anchor="middle" fill="currentColor">Loading the ephemeris…</text></svg></div>
+    <div class="facts" id="facts"></div>
+    <p class="sample" id="sampleNote">Sample chart (1 Jan 2000, 12:00, New Delhi) – enter your own details to replace it.</p>
+  </section>
+
+  <!-- agent -->
+  <section class="card chat" aria-labelledby="chatTitle">
+    <h3 id="chatTitle">Ask the astrologer</h3>
+    <div class="chips" id="chips"></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <form class="ask" id="askForm"><input id="q" placeholder="Ask about career, marriage, dasha, today…" aria-label="Your question"><button>Ask</button></form>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button type="button" class="ghost" id="copyAI" style="min-height:40px;font-size:14px">Copy chart for ChatGPT / Claude</button>
+      <span id="copied" class="small muted" style="align-self:center"></span>
+    </div>
+  </section>
+</div></main>
+
+<section class="band" style="background:var(--soft)"><div class="wrap grid2">
+  <div class="card"><h3>Planets</h3><div id="planets"></div></div>
+  <div class="card"><h3>Panchang at birth</h3><div id="panchang"></div><h3 style="margin-top:18px">Yogas &amp; notes</h3><div id="yogas"></div></div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+  <div class="card"><h3>Vimshottari dasha</h3><div id="dasha"></div></div>
+  <div class="card"><h3>Today's transits (Gochar)</h3><p class="small muted">Sidereal positions now, counted from your natal Moon sign.</p><div id="transits"></div></div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p>Planet positions: <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine</a> (MIT), tested against NASA JPL Horizons to within 1 arcminute. Ayanamsa: Lahiri (Chitrapaksha), matching Swiss Ephemeris' definition. Place search: <a href="https://nominatim.openstreetmap.org">OpenStreetMap Nominatim</a> and <a href="https://open-meteo.com/en/docs/geocoding-api">GeoNames via Open-Meteo</a> (map data © OpenStreetMap contributors, ODbL).</p>
+  <p>Astrology is a cultural and reflective tradition, not a science. Use readings for reflection, never instead of medical, legal or financial advice.</p>
+</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+<script>window.Astronomy||document.write('<script src="https://unpkg.com/astronomy-engine@2.1.19/astronomy.browser.min.js"><\/script>')</script>
+<script src="engine.js"></script>
+<script src="knowledge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
