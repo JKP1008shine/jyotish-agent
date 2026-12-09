@@ -249,8 +249,8 @@ function answer(q) {
 }
 function say(html, who) { const d = document.createElement('div'); d.className = 'msg ' + who; d.innerHTML = html; $('log').appendChild(d); $('log').scrollTop = 1e9; }
 function ask(q) { if (!q.trim()) return; say(esc(q), 'me'); try { say(answer(q), 'bot'); } catch (e) { say('Sorry, I could not read that part of the chart.', 'bot'); console.error(e); } }
-$('askForm').addEventListener('submit', e => { e.preventDefault(); ask($('q').value); $('q').value = ''; });
-['Summary', 'Today', 'Career', 'Marriage', 'Current dasha', 'Sade Sati', 'Nakshatra', 'Yogas'].forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = () => ask(t); $('chips').appendChild(b); });
+$('askForm').addEventListener('submit', async e => { e.preventDefault(); const q = $('q').value; $('q').value = ''; try { await freshChart(); } catch (err) { say(esc(err.message), 'bot'); return; } ask(q); });
+['Summary', 'Today', 'Career', 'Marriage', 'Current dasha', 'Sade Sati', 'Nakshatra', 'Yogas'].forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = async () => { try { await freshChart(); } catch (err) { say(esc(err.message), 'bot'); return; } ask(t); }; $('chips').appendChild(b); });
 
 function aiPrompt() {
   const c = chart, i = c.input, cur = E.currentDasha(c.dashas, new Date());
@@ -265,6 +265,7 @@ Today's date: ${fmtDate(new Date())}.
 My question: `;
 }
 $('copyAI').addEventListener('click', async () => {
+  try { await freshChart(); } catch (e) { $('copied').textContent = e.message; return; }
   try { await navigator.clipboard.writeText(aiPrompt()); $('copied').textContent = 'Copied – paste it into your AI chat and add your question.'; }
   catch (e) { const ta = document.createElement('textarea'); ta.value = aiPrompt(); ta.style.cssText = 'width:100%;height:160px;margin-top:8px'; $('copied').textContent = 'Select and copy:'; $('copied').after(ta); }
 });
@@ -274,9 +275,22 @@ function refreshProfiles() { const ps = store.get('ja-profiles', []); $('profile
 $('save').addEventListener('click', () => { try { const p = readForm(), ps = store.get('ja-profiles', []).filter(x => x.name !== p.name); ps.push(p); store.set('ja-profiles', ps); refreshProfiles(); $('err').textContent = ''; } catch (e) { $('err').textContent = e.message; } });
 $('profiles').addEventListener('change', () => { const p = store.get('ja-profiles', [])[$('profiles').value]; if (p) { fillForm(p); cast(p); } });
 
+/* ---------- keep the chart in sync with the form ---------- */
+let dirty = false;
+function markDirty() {
+  if (!$('name').value.trim() && !$('date').value) return;
+  dirty = true; $('stale').hidden = false;
+}
+['name', 'date', 'time', 'place', 'lat', 'lon', 'tz', 'houses', 'node'].forEach(id => $(id).addEventListener('input', markDirty));
+// Recast from the form if it changed since the last cast, so copies and answers never use an old chart.
+async function freshChart() {
+  if (!dirty) return;
+  await ensurePlace(); isSample = false; cast(readForm());
+}
+
 /* ---------- main ---------- */
 function cast(input) {
-  chart = E.computeChart(input); render();
+  chart = E.computeChart(input); dirty = false; $('stale').hidden = true; render();
   $('log').innerHTML = ''; say(answer('summary'), 'bot');
   store.set('ja-last', input);
 }
