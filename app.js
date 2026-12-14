@@ -175,9 +175,27 @@ function render() {
     <div class="scroll"><table><thead><tr><th>Mahadasha</th><th>From</th><th>To</th></tr></thead><tbody>${total.map(d => `<tr${cur && cur.md === d ? ' style="font-weight:700"' : ''}><td>${d.lord}</td><td class="num">${fmtDate(d.start)}</td><td class="num">${fmtDate(d.end)}</td></tr>`).join('')}</tbody></table></div>
     ${i.noTime ? '<p class="small muted">Dasha dates shift with birth time; without it they may be off by months.</p>' : ''}`;
 
+  renderTimeline();
   const tr = E.transits(c, new Date());
   $('transits').innerHTML = `<table class="stack"><thead><tr><th>Planet</th><th>Now in</th><th>From Moon</th><th>Effect</th></tr></thead><tbody>${tr.map(t =>
     `<tr><td>${t.name}${t.retro && !/Rahu|Ketu/.test(t.name) ? ' ℞' : ''}</td><td>${E.SIGNS[t.sign]} ${t.deg}</td><td class="num">${ord(t.fromMoon)}</td><td class="${t.favourable ? 'good' : 'bad'}">${t.favourable ? 'Supportive' : 'Testing'} – ${KB.fromMoon[t.fromMoon - 1]}</td></tr>`).join('')}</tbody></table>`;
+}
+
+/* ---------- timing windows & Jaimini ---------- */
+let TL = null;
+function renderTimeline() {
+  const c = chart; TL = E.timeline(c, new Date(), 8);
+  const today = Date.now(), dk = c.karakas.find(k => k.karaka === 'Darakaraka'), ak = c.karakas[0];
+  const DUR = { dt7: 'Meeting, commitment or marriage is traditionally triggered here', dt5: 'Romance, creativity or children', sade: 'Saturn tests, pressure and maturing' };
+  $('windows').innerHTML = TL.windows.length ? `<table class="stack"><thead><tr><th>Window</th><th>From</th><th>To</th><th>Theme</th></tr></thead><tbody>${TL.windows.map(w =>
+    `<tr${w.start <= today && (!w.end || w.end > today) ? ' style="font-weight:700"' : ''}><td>${w.label}</td><td class="num">${fmtDate(w.start)}</td><td class="num">${w.end ? fmtDate(w.end) : 'beyond'}</td><td>${DUR[w.key]}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No double transits in the next 8 years.</p>';
+  $('windows').insertAdjacentHTML('beforeend', `<p class="small muted">Houses counted from the ${c.hasLagna ? 'ascendant' : 'Moon sign'}: 7th = ${E.SIGNS[TL.h7]}, 5th = ${E.SIGNS[TL.h5]}. Read windows together with the dasha – a window inside a supportive dasha is strongest.</p>`);
+  $('jaimini').innerHTML = `<table class="stack"><tbody>
+    <tr><th>Atmakaraka (soul)</th><td>${ak.planet} – ${KB.planet[ak.planet]}</td></tr>
+    <tr><th>Darakaraka (spouse)</th><td>${dk.planet} – the partner carries ${dk.planet}'s qualities: ${KB.planet[dk.planet]}</td></tr>
+    <tr><th>Upapada (marriage)</th><td>${E.SIGNS[c.upapada.sign]}${c.upapada.occupants.length ? ' with ' + c.upapada.occupants.join(', ') : ''} <span class="small muted">(from the ${c.upapada.from})</span></td></tr></tbody></table>`;
+  $('ingress').innerHTML = `<table class="stack"><thead><tr><th>Planet</th><th>Enters</th><th>Date</th></tr></thead><tbody>${['Jupiter', 'Saturn', 'Rahu'].flatMap(b => TL.ingress[b].slice(1, 6).map(x =>
+    `<tr><td>${b}</td><td>${E.SIGNS[x.sign]}</td><td class="num">${fmtDate(x.date)}</td></tr>`)).join('')}</tbody></table>`;
 }
 
 /* ---------- yogas & checks (sidereal) ---------- */
@@ -193,7 +211,10 @@ function findYogas() {
     Object.keys(names).forEach(n => { if (OWN[n].includes(s(n)) && kendraFrom(s(n), lag)) out.push([names[n] + ' yoga', `${n} strong in a kendra: one of the five Mahapurusha yogas.`]); });
   }
   const around = chart.planets.filter(p => !/Sun|Moon|Rahu|Ketu|Uranus|Neptune|Pluto/.test(p.name) && [1, 11].includes((sidSign(p) - moon + 12) % 12));
-  if (!around.length && !chart.planets.some(p => !/Sun|Moon|Rahu|Ketu|Uranus|Neptune|Pluto/.test(p.name) && sidSign(p) === moon)) out.push(['Kemadruma yoga', 'No planets beside the Moon: self-reliance is learned; often cancelled by other factors.']);
+  if (!around.length && !chart.planets.some(p => !/Sun|Moon|Rahu|Ketu|Uranus|Neptune|Pluto/.test(p.name) && sidSign(p) === moon)) {
+    const canc = chart.planets.filter(p => !/Moon|Rahu|Ketu|Uranus|Neptune|Pluto/.test(p.name) && kendraFrom(sidSign(p), moon)).map(p => p.name);
+    out.push(['Kemadruma yoga', canc.length ? `formed but cancelled – ${canc.join(' and ')} sit${canc.length > 1 ? '' : 's'} in a kendra from the Moon.` : 'No planets beside the Moon: self-reliance is learned.']);
+  }
   const m = chart.manglik;
   out.push(['Mangal dosha', (chart.hasLagna ? (m.fromLagna ? 'present from the ascendant' : 'not present from the ascendant') + '; ' : '') + (m.fromMoon ? 'present from the Moon' : 'not present from the Moon') + '. Many exceptions apply.']);
   const sat = E.transits(chart, new Date()).find(t => t.name === 'Saturn');
@@ -223,6 +244,12 @@ const intents = [
   [/^\s*(hello|hi|hey|namaste)\b/, () => `Namaste${chart.input.name ? ' ' + esc(chart.input.name) : ''}! Ask me about your career, marriage, money, current dasha, today's energy, Sade Sati, nakshatra or yogas.`],
   [/today|daily|horoscope|tomorrow|this week|day/, today],
   [/career|job|work|profession|promotion|business|office/, () => houseReport(10) + '\n\n' + houseReport(6).replace('Your', 'For daily work, your') + '\n\n' + dashaNote()],
+  [/when.*(marr|meet|wed|partner|husband|wife)|marriage timing|timeline|window/, () => {
+    const cur = E.currentDasha(chart.dashas, new Date()), lord7 = E.SIGN_LORD[(E.signOf(chart.asc) + 6) % 12];
+    const w = TL.windows.filter(x => /7th|5th/.test(x.label)).slice(0, 5).map(x => `• ${x.label.replace(/ \(.*\)/, '')}: <b>${fmtDate(x.start)} – ${x.end ? fmtDate(x.end) : 'beyond'}</b>`).join('\n');
+    const ds = chart.dashas.flatMap(d => d.sub.map(s => ({ md: d.lord, ad: s.lord, start: s.start, end: s.end }))).filter(s => s.end > Date.now() && [lord7, 'Venus', 'Jupiter', 'Rahu'].includes(s.ad)).slice(0, 4).map(s => `• ${s.md}–${s.ad}: ${fmtDate(s.start)} – ${fmtDate(s.end)}`).join('\n');
+    return `<b>Timing for love and marriage</b>\nYour 7th lord is <b>${lord7}</b>; you are in ${cur.md.lord}–${cur.ad.lord}.${[lord7, 'Venus'].includes(cur.md.lord) ? ` Your whole ${cur.md.lord} mahadasha (until ${fmtDate(cur.md.end)}) is itself a marriage-supporting period.` : ''}\n\nDouble-transit windows:\n${w || '• none in the next 8 years'}\n\nSupportive sub-periods (7th lord, Venus, Jupiter, Rahu):\n${ds}\n\nWhere a double transit falls inside one of these sub-periods, the timing is strongest.`; }],
+  [/darakaraka|spouse planet|upapada|jaimini|atmakaraka/, () => { const dk = chart.karakas.find(k => k.karaka === 'Darakaraka'), u = chart.upapada; return `In Jaimini astrology your spouse is shown by the <b>Darakaraka</b>, the planet with the lowest degree: <b>${dk.planet}</b> (${dk.deg.toFixed(2)}°) – ${KB.planet[dk.planet]}.\nYour <b>Upapada</b> (marriage point) is <b>${E.SIGNS[u.sign]}</b>${u.occupants.length ? ', holding ' + u.occupants.join(', ') : ''}. ${u.occupants.some(n => /Venus|Jupiter/.test(n)) ? 'Venus or Jupiter here is a classic sign of a happy, respected marriage.' : ''}${u.occupants.includes('Rahu') ? ' Rahu here suggests an unconventional start or a partner from a different background.' : ''}`; }],
   [/marri|love|partner|spouse|relationship|wedding|husband|wife|boyfriend|girlfriend/, () => { const v = chart.planets.find(p => p.name === 'Venus'); return houseReport(7) + `\n\nVenus (love) is in ${E.SIGNS[v.sign]}, ${ord(v.house)} house – ${KB.sign[v.sign]} in matters of the heart.\nMangal dosha: ${chart.manglik.fromMoon || (chart.hasLagna && chart.manglik.fromLagna) ? 'indicated (check exceptions before worrying)' : 'not indicated'}.\n` + (() => { const j = E.transits(chart, new Date()).find(t => t.name === 'Jupiter'); return `Jupiter is transiting ${ord(j.fromMoon)} from your Moon – ${j.favourable ? 'a supportive window for commitments' : 'not the strongest window; patience helps'}.`; })(); }],
   [/money|wealth|finance|income|rich|salary|savings|invest/, () => houseReport(2) + '\n\n' + houseReport(11) + '\n\n(Astrology is no substitute for financial advice.)'],
   [/health|illness|disease|body|fitness/, () => houseReport(1) + '\n\n' + houseReport(6) + '\n\nPlease see a doctor for any health concern – this is only the traditional reading.'],
@@ -250,7 +277,7 @@ function answer(q) {
 function say(html, who) { const d = document.createElement('div'); d.className = 'msg ' + who; d.innerHTML = html; $('log').appendChild(d); $('log').scrollTop = 1e9; }
 function ask(q) { if (!q.trim()) return; say(esc(q), 'me'); try { say(answer(q), 'bot'); } catch (e) { say('Sorry, I could not read that part of the chart.', 'bot'); console.error(e); } }
 $('askForm').addEventListener('submit', async e => { e.preventDefault(); const q = $('q').value; $('q').value = ''; try { await freshChart(); } catch (err) { say(esc(err.message), 'bot'); return; } ask(q); });
-['Summary', 'Today', 'Career', 'Marriage', 'Current dasha', 'Sade Sati', 'Nakshatra', 'Yogas'].forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = async () => { try { await freshChart(); } catch (err) { say(esc(err.message), 'bot'); return; } ask(t); }; $('chips').appendChild(b); });
+['Summary', 'Today', 'Career', 'Marriage', 'When will I marry?', 'Current dasha', 'Sade Sati', 'Nakshatra', 'Yogas'].forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.onclick = async () => { try { await freshChart(); } catch (err) { say(esc(err.message), 'bot'); return; } ask(t); }; $('chips').appendChild(b); });
 
 function aiPrompt() {
   const c = chart, i = c.input, cur = E.currentDasha(c.dashas, new Date());
@@ -258,6 +285,8 @@ function aiPrompt() {
 Name: ${i.name}. Born ${i.y}-${String(i.mo).padStart(2, '0')}-${String(i.d).padStart(2, '0')}${i.noTime ? ' (time unknown, noon used)' : ` ${String(i.h).padStart(2, '0')}:${String(i.mi).padStart(2, '0')}`}${i.noPlace ? ', place unknown' : `, ${i.place || `${i.lat}, ${i.lon}`}`}.
 Zodiac: ${c.opts.mode === 'vedic' ? 'sidereal, Lahiri ayanamsa ' + c.ayanamsa.toFixed(3) + '°' : 'tropical'}. ${lagnaLabel()}: ${E.SIGNS[E.signOf(c.asc)]}${c.hasLagna ? ' ' + E.fmtDeg(c.asc) : ''}.
 Planets:\n${c.planets.map(p => `- ${p.name}: ${E.SIGNS[p.sign]} ${p.deg}, house ${p.house}, ${p.nak.name} pada ${p.nak.pada}${p.retro && !/Rahu|Ketu/.test(p.name) ? ', retrograde' : ''}${p.dignity ? ', ' + p.dignity : ''}`).join('\n')}
+Jaimini: Darakaraka ${c.karakas.find(k => k.karaka === 'Darakaraka').planet}, Atmakaraka ${c.karakas[0].planet}, Upapada ${E.SIGNS[c.upapada.sign]}${c.upapada.occupants.length ? ' (' + c.upapada.occupants.join(', ') + ')' : ''}.
+Upcoming windows: ${TL ? TL.windows.slice(0, 6).map(w => `${w.label} ${fmtDate(w.start)}–${w.end ? fmtDate(w.end) : 'beyond'}`).join('; ') : '—'}.
 Moon nakshatra: ${c.moonNak.name} pada ${c.moonNak.pada}. Tithi: ${c.panchang.tithi}. Yoga: ${c.panchang.yoga}.
 Current Vimshottari dasha: ${cur ? `${cur.md.lord} / ${cur.ad.lord} (until ${fmtDate(cur.ad.end)})` : '—'}.
 Notes: ${findYogas().map(y => y[0] + ': ' + y[1]).join(' | ')}

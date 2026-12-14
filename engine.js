@@ -50,12 +50,22 @@
     return norm(om);
   }
 
+  // True (osculating) node from the Moon's actual orbit: matches Swiss Ephemeris TRUE_NODE to ~0.01°.
+  function osculatingNode(date) {
+    const A = global.Astronomy;
+    if (!A.GeoMoonState || !A.Rotation_EQJ_ECT || !A.RotateState) return lunarNode(date, true);
+    const t = A.MakeTime(date), st = A.RotateState(A.Rotation_EQJ_ECT(t), A.GeoMoonState(t));
+    const hx = st.y * st.vz - st.z * st.vy, hy = st.z * st.vx - st.x * st.vz;
+    return norm(Math.atan2(hx, -hy) * R2D);
+  }
+  function node(date, trueNode) { return trueNode ? osculatingNode(date) : lunarNode(date, false); }
+
   function tropicalLon(body, date, trueNode) {
     const A = global.Astronomy;
     if (body === 'Sun') return A.SunPosition(date).elon;
     if (body === 'Moon') return A.EclipticGeoMoon(date).lon;
-    if (body === 'Rahu') return lunarNode(date, trueNode);
-    if (body === 'Ketu') return norm(lunarNode(date, trueNode) + 180);
+    if (body === 'Rahu') return node(date, trueNode);
+    if (body === 'Ketu') return norm(node(date, trueNode) + 180);
     return A.Ecliptic(A.GeoVector(body, date, true)).elon;
   }
 
@@ -217,6 +227,19 @@
                  fromMoon: manglikH.includes(fromSign(signOf(norm(mars.trop - ayan)), moonSign)) },
       aspects: aspects(planets)
     };
+    // Jaimini chara karakas (7-planet scheme): highest degree in sign = Atmakaraka, lowest = Darakaraka (spouse).
+    const KAR = ['Atmakaraka', 'Amatyakaraka', 'Bhratrikaraka', 'Matrikaraka', 'Putrakaraka', 'Gnatikaraka', 'Darakaraka'];
+    const seven = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'].map(n => {
+      const p = planets.find(x => x.name === n); return { name: n, deg: norm(p.trop - ayan) % 30 };
+    }).sort((a, b) => b.deg - a.deg);
+    chart.karakas = seven.map((k, i) => ({ karaka: KAR[i], planet: k.name, deg: k.deg }));
+    // Upapada lagna: arudha of the 12th house (from the ascendant, or the Moon sign without a birth time/place).
+    const ref = hasLagna ? signOf(norm(ang.asc - ayan)) : moonSign, h12 = (ref + 11) % 12;
+    const lordName = SIGN_LORD[h12], lordSign = signOf(norm(tropicalLon(lordName, date) - ayan));
+    let ul = (lordSign + (lordSign - h12 + 12) % 12) % 12;
+    if (ul === h12 || ul === (h12 + 6) % 12) ul = (ul + 9) % 12;
+    chart.upapada = { sign: ul, from: hasLagna ? 'ascendant' : 'Moon sign',
+      occupants: planets.filter(p => signOf(norm(p.trop - ayan)) === ul).map(p => p.name) };
     return chart;
   }
 
@@ -232,6 +255,33 @@
     });
   }
 
-  global.AstroEngine = { computeChart, transits, currentDasha, ayanamsaLahiri, angles, localToUTC, lunarNode,
+  // Upcoming transits: sign changes of Jupiter, Saturn and Rahu, plus "double transit" windows on a house
+  // (Saturn and Jupiter both occupying or aspecting it), and Sade Sati. Daily steps; dates are UTC days.
+  function timeline(chart, from, years) {
+    const DAY = 86400000, start = from.getTime(), n = Math.round(years * 365.25), trueNode = chart.opts.trueNode;
+    const ref = chart.hasLagna ? signOf(norm(chart.asc - (chart.opts.mode === 'vedic' ? 0 : chart.ayanamsa))) : chart.moonSign;
+    const h7 = (ref + 6) % 12, h5 = (ref + 4) % 12, moon = chart.moonSign;
+    const satAsp = [0, 2, 6, 9], jupAsp = [0, 4, 6, 8];
+    const hits = (from, to, set) => set.includes((to - from + 12) % 12);
+    const ingress = { Jupiter: [], Saturn: [], Rahu: [] }, prev = {}, windows = [], open = {};
+    const flag = (key, label, on, t) => {
+      if (on && !open[key]) open[key] = { key, label, start: new Date(t) };
+      if (!on && open[key]) { windows.push(Object.assign(open[key], { end: new Date(t) })); delete open[key]; }
+    };
+    for (let i = 0; i <= n; i++) {
+      const t = start + i * DAY, d = new Date(t), ay = ayanamsaLahiri(d), sg = {};
+      for (const b of ['Jupiter', 'Saturn', 'Rahu']) {
+        sg[b] = signOf(norm(tropicalLon(b, d, trueNode) - ay));
+        if (prev[b] !== sg[b]) { ingress[b].push({ date: d, sign: sg[b] }); prev[b] = sg[b]; }
+      }
+      flag('dt7', 'Double transit on the 7th house (marriage)', hits(sg.Saturn, h7, satAsp) && hits(sg.Jupiter, h7, jupAsp), t);
+      flag('dt5', 'Double transit on the 5th house (romance, children)', hits(sg.Saturn, h5, satAsp) && hits(sg.Jupiter, h5, jupAsp), t);
+      flag('sade', 'Sade Sati (Saturn 12th, 1st or 2nd from the Moon)', [11, 0, 1].includes((sg.Saturn - moon + 12) % 12), t);
+    }
+    Object.values(open).forEach(w => windows.push(Object.assign(w, { end: null })));
+    return { ingress, windows: windows.sort((a, b) => a.start - b.start), h7, h5 };
+  }
+
+  global.AstroEngine = { timeline, computeChart, transits, currentDasha, ayanamsaLahiri, angles, localToUTC, lunarNode,
     SIGNS, RASHI, SIGN_LORD, ELEMENT, MODALITY, NAKSHATRAS, DASHA_YEARS, signOf, fmtDeg, norm, nakshatraOf };
 })(typeof window !== 'undefined' ? window : globalThis);
